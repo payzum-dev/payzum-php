@@ -33,7 +33,7 @@ use Payzum\Webhooks\Verifier;
  */
 final class Payzum
 {
-    public const VERSION = '0.1.0';
+    public const VERSION = '0.1.1';
 
     /** Production API host. `api.payzum.com` does NOT serve the API. */
     public const BASE_URL = Config::PRODUCTION;
