@@ -149,6 +149,49 @@ check(
     $verifier->eventId(['X-Payzum-Event-Id' => 'pzie_abc']) === 'pzie_abc',
 );
 
+// ---------------------------------------------- signed event id
+
+section('Event id: the signed body wins over the unsigned header');
+
+$cases = [
+    'payment_ipn' => ['verifyPaymentIpn', 'x-nowpayments-sig', 'pzie_9a8b7c6d5e4f3a2b1c0d9e8f'],
+    'mass_payout' => ['verifyMassPayout', 'X-Payzum-Signature', 'pzwe_2b3c4d5e6f7a8b9c0d1e2f3a'],
+];
+foreach ($cases as $scheme => [$method, $sigHeader, $signedId]) {
+    $signedCase = $corpus['schemes'][$scheme]['cases'][0];
+
+    try {
+        $payload = $verifier->{$method}(
+            $signedCase['body'],
+            [$sigHeader => $signedCase['signature'], 'X-Payzum-Event-Id' => $signedId],
+            $NOW,
+        );
+        check("$scheme: header equal to the signed id verifies", true);
+        check("$scheme: eventIdFromPayload reads the signed id", $verifier->eventIdFromPayload($payload) === $signedId);
+    } catch (SignatureException $e) {
+        check("$scheme: header equal to the signed id verifies", false, $e->getMessage());
+    }
+
+    try {
+        $verifier->{$method}(
+            $signedCase['body'],
+            [$sigHeader => $signedCase['signature'], 'X-Payzum-Event-Id' => 'pzie_forged'],
+            $NOW,
+        );
+        check("$scheme: forged header rejected", false, 'it was accepted');
+    } catch (SignatureException $e) {
+        check(
+            "$scheme: forged header rejected",
+            $e->reason === SignatureException::REASON_BAD_SIGNATURE,
+            "reason was {$e->reason}",
+        );
+    }
+}
+
+check('eventIdFromPayload reads ipn_id', $verifier->eventIdFromPayload(['ipn_id' => 'cp_a']) === 'cp_a');
+check('eventIdFromPayload ignores non-strings', $verifier->eventIdFromPayload(['event_id' => 42]) === null);
+check('eventIdFromPayload on an empty payload', $verifier->eventIdFromPayload([]) === null);
+
 check(
     'all five IPN event types are typed, including the two security ones',
     count(Verifier::IPN_EVENT_TYPES) === 5

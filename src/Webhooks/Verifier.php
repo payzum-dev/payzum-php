@@ -81,6 +81,7 @@ final class Verifier
 
         $payload = Json::decodeLossless($rawBody);
         $this->assertFresh($payload['event_at'] ?? null, $now);
+        $this->assertEventIdHeaderMatches($headers, $payload, 'event_id');
 
         return $payload;
     }
@@ -98,6 +99,7 @@ final class Verifier
 
         $payload = Json::decodeLossless($rawBody);
         $this->assertFresh($payload['eventAt'] ?? null, $now);
+        $this->assertEventIdHeaderMatches($headers, $payload, 'eventId');
 
         return $payload;
     }
@@ -124,17 +126,67 @@ final class Verifier
     }
 
     /**
-     * The id to deduplicate on, if the delivery carries one.
+     * The `x-payzum-event-id` header, if the delivery carries one.
      *
-     * Retries reuse it, so a second delivery with the same id must be a no-op
-     * rather than a second fulfilment. CoinPayments deliveries have no such
-     * header — use the `ipn_id` field from the body instead.
+     * The header is NOT covered by the signature, so it is not a safe
+     * deduplication key on its own: use eventIdFromPayload() on the verified
+     * payload instead. verifyPaymentIpn() already rejects a header that
+     * disagrees with the signed `event_id`.
      *
+     * @deprecated Deduplicate on eventIdFromPayload(); kept for compatibility.
      * @param array<string, string|list<string>> $headers
      */
     public function eventId(array $headers): ?string
     {
         return $this->header($headers, self::HEADER_EVENT_ID);
+    }
+
+    /**
+     * The deduplication id carried INSIDE the signed body.
+     *
+     * Deduplicate on this, not on the header: the header is not covered by the
+     * HMAC, so a captured delivery could be replayed with a fresh id. The three
+     * families use different field names.
+     *
+     * @param array<string, mixed> $payload
+     */
+    public function eventIdFromPayload(array $payload): ?string
+    {
+        foreach (['event_id', 'eventId', 'ipn_id'] as $key) {
+            if (isset($payload[$key]) && is_string($payload[$key]) && $payload[$key] !== '') {
+                return $payload[$key];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Reject a delivery whose unsigned event-id header disagrees with the id
+     * signed inside the body.
+     *
+     * The header is only an optimisation. If it disagrees, this is not the
+     * delivery that was signed, and deduplicating on the header would let a
+     * captured body be replayed with a fresh id inside the replay window. An
+     * absent or empty header is fine: the signed id is still authoritative.
+     *
+     * @param array<string, string|list<string>> $headers
+     * @param array<string, mixed> $payload
+     */
+    private function assertEventIdHeaderMatches(array $headers, array $payload, string $field): void
+    {
+        $headerId = $this->header($headers, self::HEADER_EVENT_ID);
+        if ($headerId === null || $headerId === '') {
+            return;
+        }
+
+        $signedId = $payload[$field] ?? null;
+        if (!is_string($signedId) || $signedId === '' || !hash_equals($signedId, $headerId)) {
+            throw new SignatureException(
+                SignatureException::REASON_BAD_SIGNATURE,
+                sprintf('x-payzum-event-id does not match the signed %s.', $field),
+            );
+        }
     }
 
     /** @param array<string, string|list<string>> $headers */
