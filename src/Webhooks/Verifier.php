@@ -109,7 +109,8 @@ final class Verifier
      *
      * There is no freshness check here because the CoinPayments payload carries
      * no timestamp — a replay window is simply not possible. Deduplicating on
-     * `ipn_id` is the only defence available, and it is the caller's job.
+     * `ipn_id` (see eventIdFromPayload()) is the only defence available, and
+     * it is the caller's job.
      *
      * @param array<string, string|list<string>> $headers
      * @return array<string, string>
@@ -130,8 +131,8 @@ final class Verifier
      *
      * The header is NOT covered by the signature, so it is not a safe
      * deduplication key on its own: use eventIdFromPayload() on the verified
-     * payload instead. verifyPaymentIpn() already rejects a header that
-     * disagrees with the signed `event_id`.
+     * payload instead. verifyPaymentIpn() and verifyMassPayout() already
+     * reject a header that disagrees with the signed `event_id` / `eventId`.
      *
      * @deprecated Deduplicate on eventIdFromPayload(); kept for compatibility.
      * @param array<string, string|list<string>> $headers

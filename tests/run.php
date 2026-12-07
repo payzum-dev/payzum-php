@@ -188,6 +188,45 @@ foreach ($cases as $scheme => [$method, $sigHeader, $signedId]) {
     }
 }
 
+// Backward compatibility: an absent or empty header is not a mismatch.
+foreach (['absent' => [], 'empty' => ['X-Payzum-Event-Id' => '']] as $label => $extra) {
+    try {
+        $verifier->verifyPaymentIpn($ipn['body'], ['x-nowpayments-sig' => $ipn['signature']] + $extra, $NOW);
+        check("payment_ipn: $label event-id header still verifies", true);
+    } catch (SignatureException $e) {
+        check("payment_ipn: $label event-id header still verifies", false, $e->getMessage());
+    }
+}
+
+// A header with no signed id to back it cannot be trusted either.
+$idless = '{"event_at":' . $NOW . ',"event_type":"invoice.paid"}';
+try {
+    $verifier->verifyPaymentIpn(
+        $idless,
+        ['x-nowpayments-sig' => hash_hmac('sha512', $idless, $corpus['secret']), 'X-Payzum-Event-Id' => 'pzie_x'],
+        $NOW,
+    );
+    check('header without a signed id rejected', false, 'it was accepted');
+} catch (SignatureException $e) {
+    check('header without a signed id rejected', $e->reason === SignatureException::REASON_BAD_SIGNATURE, $e->reason);
+}
+
+// CoinPayments is signed differently and carries no event-id header: the
+// cross-check must not apply, and the signed ipn_id is the dedup key.
+$cpCase = $corpus['schemes']['coinpayments_ipn']['cases'][0];
+try {
+    $cpFields = $verifier->verifyCoinPaymentsIpn(
+        $cpCase['body'],
+        ['HMAC' => $cpCase['signature'], 'X-Payzum-Event-Id' => 'unrelated'],
+    );
+    check(
+        'coinpayments: unaffected by the header, dedupes on ipn_id',
+        $verifier->eventIdFromPayload($cpFields) === 'cp_1a2b3c4d5e6f7a8b9c0d1e2f',
+    );
+} catch (SignatureException $e) {
+    check('coinpayments: unaffected by the header, dedupes on ipn_id', false, $e->getMessage());
+}
+
 check('eventIdFromPayload reads ipn_id', $verifier->eventIdFromPayload(['ipn_id' => 'cp_a']) === 'cp_a');
 check('eventIdFromPayload ignores non-strings', $verifier->eventIdFromPayload(['event_id' => 42]) === null);
 check('eventIdFromPayload on an empty payload', $verifier->eventIdFromPayload([]) === null);

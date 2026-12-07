@@ -61,7 +61,12 @@ if ($status->isPaid()) {
 ```
 
 Deliveries can arrive more than once — deduplicate on
-`$verifier->eventId($headers)` if a repeat must be a no-op on your side.
+`$verifier->eventIdFromPayload($data)`, the id **inside the signed body**, if a
+repeat must be a no-op on your side. Do not deduplicate on the
+`x-payzum-event-id` header: it is not covered by the signature, so a captured
+delivery could be replayed with a fresh one. `verifyPaymentIpn()` and
+`verifyMassPayout()` reject a delivery whose header disagrees with the signed
+`event_id` / `eventId`; a delivery without the header still verifies.
 
 ## Statuses
 

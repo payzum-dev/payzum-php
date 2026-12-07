@@ -20,6 +20,12 @@ runtime dependencies).
   `verifyMassPayout` (HMAC-SHA-256, `X-Payzum-Signature`). Constant-time
   compare, raw-bytes verification, 10-minute replay window where the payload
   carries a timestamp. Do NOT swap headers between families.
+- Deduplicate on the signed id inside the body via
+  `$verifier->eventIdFromPayload($payload)`. The `x-payzum-event-id` header is
+  NOT signed; `verifyPaymentIpn` and `verifyMassPayout` reject a delivery whose
+  header disagrees with the signed `event_id` / `eventId` (no header is fine).
+  CoinPayments deliveries carry no header: dedupe on the signed `ipn_id`.
+  `eventId($headers)` is deprecated.
 - Amounts never touch a float: `Json::decodeLossless` hands every number back
   as an exact decimal string; outbound amounts keep every digit you supplied.
 - `Client::createPayment` is never auto-retried without an Idempotency-Key;
